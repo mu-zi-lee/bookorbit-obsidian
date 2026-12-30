@@ -207,7 +207,15 @@ export class MarkdownSyncService {
     let current = "";
     for (const part of parts) {
       current = current ? `${current}/${part}` : part;
-      if (!this.options.app.vault.getAbstractFileByPath(current)) await this.options.app.vault.createFolder(current);
+      if (this.options.app.vault.getAbstractFileByPath(current)) continue;
+      try {
+        await this.options.app.vault.createFolder(current);
+      } catch (error) {
+        // Several books are synchronized in parallel. Another worker may have
+        // created this folder between the existence check and createFolder().
+        // Treat that specific race as success, but surface real failures.
+        if (!this.options.app.vault.getAbstractFileByPath(current)) throw error;
+      }
     }
   }
 

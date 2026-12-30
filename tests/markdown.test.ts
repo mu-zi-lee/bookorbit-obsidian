@@ -39,7 +39,9 @@ class MemoryVault {
     this.files.set(path, record);
   }
 
-  async createFolder(_path: string): Promise<void> {}
+  async createFolder(path: string): Promise<void> {
+    if (this.files.has(path)) throw new Error("Folder already exists.");
+  }
 
   getFiles(): TFile[] {
     return [...this.files.values()].map((record) => record.file);
