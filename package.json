@@ -1,6 +1,6 @@
 {
   "name": "bookorbit-obsidian",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Sync BookOrbit books and highlights into Obsidian Markdown.",
   "private": true,
   "license": "MIT",

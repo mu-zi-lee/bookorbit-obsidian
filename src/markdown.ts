@@ -32,6 +32,8 @@ export interface MarkdownSyncOptions {
 }
 
 export class MarkdownSyncService {
+  private readonly folderCreationPromises = new Map<string, Promise<void>>();
+
   constructor(private readonly options: MarkdownSyncOptions) {}
 
   async sync(): Promise<SyncReport> {
@@ -207,18 +209,46 @@ export class MarkdownSyncService {
     let current = "";
     for (const part of parts) {
       current = current ? `${current}/${part}` : part;
-      if (this.options.app.vault.getAbstractFileByPath(current)) continue;
+      await this.ensureSingleFolder(current);
+    }
+  }
+
+  private async ensureSingleFolder(path: string): Promise<void> {
+    if (this.options.app.vault.getAbstractFileByPath(path)) return;
+    const pending = this.folderCreationPromises.get(path);
+    if (pending) {
+      await pending;
+      return;
+    }
+
+    const creation = (async () => {
+      if (this.options.app.vault.getAbstractFileByPath(path)) return;
       try {
-        await this.options.app.vault.createFolder(current);
+        await this.options.app.vault.createFolder(path);
       } catch (error) {
-        // Several books are synchronized in parallel. Another worker may have
-        // created this folder between the existence check and createFolder().
-        // Treat that specific race as success, but surface real failures.
-        if (!this.options.app.vault.getAbstractFileByPath(current)) throw error;
+        // Multiple book writes can reach the same backup directory together.
+        // Obsidian may report "Folder already exists" before its index makes
+        // the new folder visible through getAbstractFileByPath().
+        if (isAlreadyExistsError(error)) return;
+        throw error;
+      }
+    })();
+    this.folderCreationPromises.set(path, creation);
+    try {
+      await creation;
+    } finally {
+      if (this.folderCreationPromises.get(path) === creation) {
+        this.folderCreationPromises.delete(path);
       }
     }
   }
 
+}
+
+function isAlreadyExistsError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /(?:folder|file|directory)\s+already\s+exists/i.test(message)
+    || /已存在/.test(message);
 }
 
 export async function resolveBookNotePath(app: App, folder: string, book: BookOrbitBook): Promise<string> {

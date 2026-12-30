@@ -6,6 +6,7 @@ import { TFile } from "./obsidian-mock";
 
 class MemoryVault {
   readonly files = new Map<string, { file: TFile; text: string }>();
+  private readonly folders = new Set<string>();
 
   getAbstractFileByPath(path: string): TFile | null {
     return this.files.get(path)?.file ?? null;
@@ -40,7 +41,8 @@ class MemoryVault {
   }
 
   async createFolder(path: string): Promise<void> {
-    if (this.files.has(path)) throw new Error("Folder already exists.");
+    if (this.folders.has(path)) throw new Error("Folder already exists.");
+    this.folders.add(path);
   }
 
   getFiles(): TFile[] {
@@ -230,5 +232,34 @@ describe("Markdown sync", () => {
     const backups = [...vault.files.keys()].filter((path) => path.startsWith("读书/.bookorbit-backups/42/"));
     expect(backups).toHaveLength(1);
     expect(await vault.read(vault.files.get(backups[0]!)!.file)).toContain("我的感想。");
+  });
+
+  it("does not fail when parallel books create the same backup parent folders", async () => {
+    const books = [
+      { ...sampleBook, id: 101, title: "第一本" },
+      { ...sampleBook, id: 102, title: "第二本" },
+      { ...sampleBook, id: 103, title: "第三本" },
+    ];
+    for (const book of books) {
+      const file = new TFile(`读书/${book.title}.md`);
+      vault.files.set(file.path, {
+        file,
+        text: `---\ntitle: "${book.title}"\nbookorbit_id: ${book.id}\n---\n\n旧内容\n`,
+      });
+    }
+    const api = {
+      allBooks: async () => books,
+      annotations: async () => [sampleAnnotation],
+    };
+    const service = new MarkdownSyncService({
+      app,
+      api: api as never,
+      config: { ...DEFAULT_CONFIG, syncFolder: "读书", syncScope: "all" },
+    });
+
+    const report = await service.sync();
+
+    expect(report.failed).toHaveLength(0);
+    expect(report.booksUpdated).toBe(3);
   });
 });
