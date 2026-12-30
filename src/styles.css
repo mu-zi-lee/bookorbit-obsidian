@@ -1,0 +1,190 @@
+.bookorbit-dashboard {
+  min-height: 100%;
+  padding: 1.5rem;
+  background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.18), transparent 36%), var(--background-primary);
+  color: var(--text-normal);
+}
+
+.bookorbit-dashboard-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.bookorbit-dashboard-header h1 {
+  flex: 1;
+  margin: 0;
+}
+
+.bookorbit-dashboard-status {
+  color: var(--text-muted);
+  font-size: 0.85em;
+}
+
+.bookorbit-stale {
+  color: var(--text-warning);
+}
+
+.bookorbit-dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem;
+}
+
+.bookorbit-card {
+  min-height: 130px;
+  padding: 1rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 14px;
+  background: var(--background-secondary);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.bookorbit-card h2 {
+  margin: 0 0 0.8rem;
+  font-size: 1rem;
+}
+
+.bookorbit-reading-row {
+  display: grid;
+  grid-template-columns: 42px 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.65rem 0;
+}
+
+.bookorbit-reading-row span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.8em;
+}
+
+.bookorbit-cover-placeholder {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 58px;
+  border-radius: 5px;
+  background: var(--background-modifier-hover);
+}
+
+.bookorbit-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.25rem;
+}
+
+.bookorbit-calendar-day {
+  white-space: pre-line;
+  padding: 0.45rem 0.2rem;
+  border-radius: 6px;
+  background: var(--background-primary);
+  color: var(--text-muted);
+  text-align: center;
+  font-size: 0.75em;
+}
+
+.bookorbit-calendar-day.active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.bookorbit-reader {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--background-primary);
+}
+
+.bookorbit-reader-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.bookorbit-reader-toolbar strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bookorbit-reader-body {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr) 250px;
+  flex: 1;
+  min-height: 0;
+}
+
+.bookorbit-reader-stage {
+  min-width: 0;
+  min-height: 0;
+}
+
+.bookorbit-reader-sidebar,
+.bookorbit-reader-toc {
+  overflow: auto;
+  padding: 0.75rem;
+  border-right: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+}
+
+.bookorbit-reader-sidebar {
+  border-right: 0;
+  border-left: 1px solid var(--background-modifier-border);
+}
+
+.bookorbit-annotation-row {
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.bookorbit-annotation-row > button:first-child {
+  width: 100%;
+  text-align: left;
+}
+
+.bookorbit-annotation-row small {
+  display: block;
+  margin: 0.35rem 0;
+  color: var(--text-muted);
+}
+
+.bookorbit-annotation-delete {
+  color: var(--text-error);
+  font-size: 0.75em;
+}
+
+.bookorbit-reader-toc button {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.35rem;
+  text-align: left;
+}
+
+.bookorbit-reader-error {
+  color: var(--text-error);
+}
+
+.bookorbit-attribution {
+  margin-top: 1rem;
+  color: var(--text-faint);
+  font-size: 0.75em;
+  text-align: right;
+}
+
+@media (max-width: 900px) {
+  .bookorbit-reader-body {
+    grid-template-columns: 1fr;
+  }
+
+  .bookorbit-reader-toc,
+  .bookorbit-reader-sidebar {
+    display: none;
+  }
+}

@@ -1,0 +1,14 @@
+BookOrbit Reader & Dashboard for Obsidian
+
+This is an independent modified work that reuses the Foliate EPUB reader
+resources from BookOrbit 3.13.0 at commit
+c79c0a58346e229905ce894886e9cfe1333302fc.
+
+BookOrbit attribution, modification notices, license text and additional
+terms are preserved in:
+
+- BOOKORBIT-LICENSE
+- BOOKORBIT-NOTICE
+- BOOKORBIT-ADDITIONAL_TERMS.md
+
+Source: https://github.com/bookorbit/bookorbit/tree/c79c0a58346e229905ce894886e9cfe1333302fc

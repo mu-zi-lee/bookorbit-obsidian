@@ -1,0 +1,12 @@
+{
+  "id": "bookorbit-obsidian",
+  "name": "BookOrbit Reader & Dashboard",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Read BookOrbit EPUBs in Obsidian, sync highlights to Markdown, and view cross-device reading statistics.",
+  "author": "BookOrbit community",
+  "authorUrl": "https://github.com/bookorbit/bookorbit",
+  "isDesktopOnly": false,
+  "fundingUrl": "",
+  "license": "AGPL-3.0-only"
+}
