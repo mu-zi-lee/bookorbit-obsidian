@@ -141,11 +141,12 @@ export class MarkdownSyncService {
     );
     const nextText = `${frontmatter}\n${body.trimStart()}\n`;
     const changed = nextText !== currentText;
+    const materiallyChanged = normalizeDocumentForBackup(currentText) !== normalizeDocumentForBackup(nextText);
 
     let backupCreated = false;
     if (changed) {
       if (existing instanceof TFile) {
-        if (currentText && this.options.config.incrementalBackup) {
+        if (currentText && materiallyChanged && this.options.config.incrementalBackup) {
           await this.createBackup(book, currentText);
           backupCreated = true;
         }
@@ -249,6 +250,13 @@ function isAlreadyExistsError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /(?:folder|file|directory)\s+already\s+exists/i.test(message)
     || /已存在/.test(message);
+}
+
+function normalizeDocumentForBackup(value: string): string {
+  return value
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+(?=\n)/g, "")
+    .replace(/\n+$/g, "\n");
 }
 
 export async function resolveBookNotePath(app: App, folder: string, book: BookOrbitBook): Promise<string> {

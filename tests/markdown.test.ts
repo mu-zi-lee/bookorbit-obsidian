@@ -262,4 +262,20 @@ describe("Markdown sync", () => {
     expect(report.failed).toHaveLength(0);
     expect(report.booksUpdated).toBe(3);
   });
+
+  it("does not create a backup for trailing whitespace-only changes", async () => {
+    const service = new MarkdownSyncService({
+      app,
+      api: null as never,
+      config: { ...DEFAULT_CONFIG, syncFolder: "读书", syncScope: "all" },
+    });
+
+    await service.syncBook(sampleBook, []);
+    const existing = vault.files.get("读书/示例书.md")!;
+    await vault.modify(existing.file, `${existing.text}\n`);
+    await service.syncBook(sampleBook, []);
+
+    const backups = [...vault.files.keys()].filter((path) => path.startsWith("读书/.bookorbit-backups/42/"));
+    expect(backups).toHaveLength(0);
+  });
 });
