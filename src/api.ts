@@ -1,17 +1,12 @@
 import { requestUrl, type RequestUrlParam, type RequestUrlResponse } from "obsidian";
-import { normalizeServerUrl, parseSseData } from "./utils";
+import { normalizeServerUrl } from "./utils";
 import type {
   BookOrbitAnnotation,
   BookOrbitBook,
-  BookOrbitCapabilities,
   BookOrbitConfig,
+  BookOrbitLibrary,
   BookQueryResponse,
-  DashboardSnapshot,
-  ReadingProgress,
-  ReadingSession,
 } from "./types";
-
-const MINIMUM_VERSION = "3.13.0";
 
 export class BookOrbitApiError extends Error {
   readonly status: number;
@@ -27,7 +22,7 @@ export class BookOrbitApiError extends Error {
 
 function readableStatus(status: number): string {
   if (status === 401) return "API key 无效或已过期，请在插件设置中重新保存。";
-  if (status === 403) return "API key 没有访问该资源的权限，请确认它是库范围 access=write 的 key。";
+  if (status === 403) return "API key 没有访问该资源的权限，请确认它至少具备库范围 access=read 权限。";
   if (status === 404) return "BookOrbit 没有这个接口，服务端版本可能低于 3.13.0。";
   if (status === 429) return "BookOrbit 请求过于频繁，请稍后重试。";
   if (status >= 500) return `BookOrbit 服务端错误（${status}），请查看服务端日志。`;
@@ -87,190 +82,169 @@ export class BookOrbitApi {
     }
   }
 
-  async blob(path: string, init: Omit<RequestUrlParam, "url"> = {}): Promise<Blob> {
-    const response = await this.request(path, init);
-    return new Blob([response.arrayBuffer], {
-      type: response.headers["content-type"] ?? "application/octet-stream",
-    });
-  }
-
   async appInfo(): Promise<Record<string, unknown>> {
     return this.json<Record<string, unknown>>("/api/v1/app-info");
   }
 
-  async capabilities(): Promise<BookOrbitCapabilities> {
-    const info = await this.appInfo();
-    const version = String(info.version ?? info.serverVersion ?? info.appVersion ?? "unknown");
-    const features = (info.features ?? {}) as Record<string, unknown>;
-    const probe = async (path: string, method: "GET" | "POST" = "GET"): Promise<boolean> => {
-      try {
-        if (method === "POST") {
-          await this.request(path, {
-            method,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ widgets: ["reading-streak"] }),
-          });
-        } else {
-          await this.request(path, { method });
-        }
-        return true;
-      } catch (error) {
-        if (error instanceof BookOrbitApiError && (error.status === 401 || error.status === 403)) throw error;
-        return false;
-      }
-    };
-    const [booksQuery, annotations, readingProgress, readingSessions, epub, dashboard] = await Promise.all([
-      probe("/api/v1/books/query", "POST"),
-      probe("/api/v1/books/0/annotations"),
-      probe("/api/v1/reading-progress"),
-      probe("/api/v1/books/files/0/sessions", "POST"),
-      probe("/api/v1/epub/0/info"),
-      probe("/api/v1/dashboard/widgets/stream", "POST"),
-    ]);
-    const warnings: string[] = [];
-    if (version !== "unknown" && compareVersions(version, MINIMUM_VERSION) < 0) {
-      warnings.push(`服务端版本 ${version} 低于最低验证版本 ${MINIMUM_VERSION}。`);
+  async libraries(): Promise<BookOrbitLibrary[]> {
+    const response = await this.json<unknown>("/api/v1/libraries");
+    if (!Array.isArray(response)) {
+      throw new Error("BookOrbit 返回的书库列表格式不正确，预期为数组。");
     }
-    return {
-      serverVersion: version,
-      minimumVersion: MINIMUM_VERSION,
-      apiKey: true,
-      booksQuery,
-      annotations,
-      readingProgress,
-      readingSessions,
-      epub,
-      dashboard,
-      features,
-      warnings,
-    };
+    return response.map((item, index) => {
+      if (!item || typeof item !== "object") {
+        throw new Error(`BookOrbit 返回的第 ${index + 1} 个书库无效。`);
+      }
+      const library = item as Record<string, unknown>;
+      const id = Number(library.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        throw new Error(`BookOrbit 返回的第 ${index + 1} 个书库缺少有效 ID。`);
+      }
+      return { id, name: String(library.name ?? `书库 ${id}`) };
+    });
   }
 
-  async queryBooks(page = 1, size = 100): Promise<{ books: BookOrbitBook[]; total: number }> {
-    const body = {
-      sort: [{ field: "title", dir: "asc" }],
-      pagination: { page, size },
-      collapseSeries: false,
-      collapseLinked: false,
-    };
-    const response = await this.json<BookQueryResponse>("/api/v1/books/query", {
+  private async queryLibraryBooks(
+    libraryId: number,
+    page: number,
+    size: number,
+  ): Promise<{ books: BookOrbitBook[]; total: number }> {
+    const response = await this.json<BookQueryResponse>(`/api/v1/libraries/${libraryId}/books`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        sort: [{ field: "title", dir: "asc" }],
+        pagination: { page, size },
+        collapseSeries: false,
+        collapseLinked: false,
+      }),
     });
-    const items = (response.items ?? response.books ?? []) as BookOrbitBook[];
-    return { books: items, total: Number(response.total ?? items.length) };
+    if (!Array.isArray(response.items)) {
+      throw new Error(`BookOrbit 书库 ${libraryId} 的书籍响应缺少 items 列表。`);
+    }
+    const total = Number(response.bookTotal ?? response.total);
+    if (!Number.isFinite(total) || total < 0) {
+      throw new Error(`BookOrbit 书库 ${libraryId} 的书籍响应缺少有效总数。`);
+    }
+    return { books: response.items, total };
+  }
+
+  async bookCount(): Promise<number> {
+    const libraries = await this.libraries();
+    if (libraries.length === 0) return 0;
+    const totals = await mapWithConcurrency(libraries, 4, async (library) => {
+      const result = await this.queryLibraryBooks(library.id, 0, 1);
+      return result.total;
+    });
+    return totals.reduce((sum, total) => sum + total, 0);
   }
 
   async allBooks(onPage?: (page: number, total: number) => void): Promise<BookOrbitBook[]> {
-    const first = await this.queryBooks(1, 100);
-    const books = [...first.books];
-    onPage?.(1, first.total);
-    const pages = Math.ceil(first.total / 100);
-    for (let page = 2; page <= pages; page += 1) {
-      const next = await this.queryBooks(page, 100);
-      books.push(...next.books);
-      onPage?.(page, first.total);
+    const libraries = await this.libraries();
+    if (libraries.length === 0) return [];
+    const pageSize = 100;
+    const firstPages = await mapWithConcurrency(libraries, 4, async (library) => ({
+      library,
+      result: await this.queryLibraryBooks(library.id, 0, pageSize),
+    }));
+    const total = firstPages.reduce((sum, entry) => sum + entry.result.total, 0);
+    const books: BookOrbitBook[] = [];
+    const addBooks = (libraryId: number, values: BookOrbitBook[]) => {
+      for (const value of values) {
+        const index = books.findIndex((book) => book.id === value.id);
+        if (index < 0) {
+          books.push({ ...value, libraryId, libraryIds: [libraryId] });
+          continue;
+        }
+        const current = books[index]!;
+        const libraryIds = [...new Set([...(current.libraryIds ?? [current.libraryId].filter((id): id is number => id !== undefined)), libraryId])];
+        books[index] = { ...current, libraryIds };
+      }
+    };
+    for (const entry of firstPages) addBooks(entry.library.id, entry.result.books);
+    onPage?.(books.length, total);
+
+    const remainingPages: Array<{ libraryId: number; page: number }> = [];
+    for (const entry of firstPages) {
+      const pageCount = Math.ceil(entry.result.total / pageSize);
+      for (let page = 1; page < pageCount; page += 1) {
+        remainingPages.push({ libraryId: entry.library.id, page });
+      }
+    }
+    const nextPages = await mapWithConcurrency(remainingPages, 4, async ({ libraryId, page }) => {
+      return { libraryId, result: await this.queryLibraryBooks(libraryId, page, pageSize) };
+    });
+    for (const { libraryId, result } of nextPages) {
+      addBooks(libraryId, result.books);
+      onPage?.(books.length, total);
     }
     return books;
   }
 
-  async book(id: number): Promise<BookOrbitBook> {
-    return this.json<BookOrbitBook>(`/api/v1/books/${id}`);
-  }
-
-  async cover(id: number, thumbnail = false): Promise<Blob> {
-    return this.blob(`/api/v1/books/${id}/${thumbnail ? "thumbnail" : "cover"}`);
-  }
-
   async annotations(bookId: number, fileId?: number): Promise<BookOrbitAnnotation[]> {
-    const query = fileId ? `?readerFileId=${encodeURIComponent(String(fileId))}&page=1&pageSize=1000` : "?page=1&pageSize=1000";
-    const result = await this.json<{ items?: BookOrbitAnnotation[] } | BookOrbitAnnotation[]>(`/api/v1/books/${bookId}/annotations${query}`);
-    return Array.isArray(result) ? result : result.items ?? [];
+    const pageSize = 100;
+    const annotations: BookOrbitAnnotation[] = [];
+    const seen = new Set<string>();
+    let page = 1;
+    let total: number | null = null;
+
+    while (true) {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (fileId !== undefined) params.set("readerFileId", String(fileId));
+      const result = await this.json<{ items?: BookOrbitAnnotation[]; total?: number } | BookOrbitAnnotation[]>(
+        `/api/v1/books/${bookId}/annotations?${params.toString()}`,
+      );
+      if (Array.isArray(result)) {
+        if (page === 1) return result;
+        break;
+      }
+      if (!result || !Array.isArray(result.items)) {
+        const keys = result && typeof result === "object" ? Object.keys(result).join(", ") : typeof result;
+        throw new Error(`BookOrbit 书籍 ${bookId} 的划线响应格式不正确（收到字段：${keys || "无"}，预期 items 列表）。`);
+      }
+
+      const items = result.items;
+      if (page === 1 && Number.isFinite(Number(result.total))) total = Math.max(0, Number(result.total));
+      let added = 0;
+      for (const annotation of items) {
+        const id = annotation?.id === undefined ? JSON.stringify(annotation) : String(annotation.id);
+        if (!seen.has(id)) {
+          seen.add(id);
+          annotations.push(annotation);
+          added += 1;
+        }
+      }
+
+      if (items.length === 0 || added === 0) break;
+      if (total !== null && annotations.length >= total) break;
+      if (total !== null && page >= Math.ceil(total / pageSize)) break;
+      if (total === null && items.length < pageSize) break;
+      page += 1;
+    }
+
+    return annotations;
   }
 
-  async createAnnotation(bookId: number, payload: Record<string, unknown>): Promise<BookOrbitAnnotation> {
-    return this.json<BookOrbitAnnotation>(`/api/v1/books/${bookId}/annotations`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  }
-
-  async updateAnnotation(bookId: number, annotationId: number, payload: Record<string, unknown>): Promise<BookOrbitAnnotation> {
-    return this.json<BookOrbitAnnotation>(`/api/v1/books/${bookId}/annotations/${annotationId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-  }
-
-  async deleteAnnotation(bookId: number, annotationId: number): Promise<void> {
-    await this.request(`/api/v1/books/${bookId}/annotations/${annotationId}`, { method: "DELETE" });
-  }
-
-  async progress(fileId: number): Promise<ReadingProgress | null> {
-    const result = await this.json<{ items?: ReadingProgress[] }>(`/api/v1/reading-progress?fileId=${fileId}`);
-    return result.items?.[0] ?? null;
-  }
-
-  async saveProgress(payload: Record<string, unknown>): Promise<void> {
-    await this.request("/api/v1/reading-progress", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ writes: [payload] }),
-    });
-  }
-
-  async saveSession(fileId: number, session: ReadingSession): Promise<void> {
-    await this.request(`/api/v1/books/files/${fileId}/sessions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(session),
-    });
-  }
-
-  async epubInfo(bookId: number, fileId: number): Promise<Record<string, unknown>> {
-    return this.json<Record<string, unknown>>(`/api/v1/epub/${bookId}/info?fileId=${fileId}`);
-  }
-
-  async epubFile(bookId: number, fileId: number, path: string): Promise<Blob> {
-    return this.blob(`/api/v1/epub/${bookId}/file/${path.split("/").map(encodeURIComponent).join("/")}?fileId=${fileId}`);
-  }
-
-  async dashboard(widgets: string[]): Promise<Record<string, unknown>[]> {
-    const response = await this.request("/api/v1/dashboard/widgets/stream", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Accept-Language": "zh-CN" },
-      body: JSON.stringify({ widgets }),
-    });
-    return parseSseData(responseText(response)) as Record<string, unknown>[];
-  }
-
-  async dashboardSnapshot(serverVersion?: string): Promise<DashboardSnapshot> {
-    const widgetNames = ["currently-reading", "highlight-of-the-day", "reading-streak", "reading-goal", "time-to-read", "your-week"];
-    const results = await this.dashboard(widgetNames);
-    const byType = new Map(results.map((item) => [String(item.type), item.data]));
-    return {
-      fetchedAt: new Date().toISOString(),
-      stale: false,
-      currentlyReading: byType.get("currently-reading") ?? { books: [] },
-      highlights: byType.get("highlight-of-the-day") ?? null,
-      readingStreak: byType.get("reading-streak") ?? null,
-      readingGoal: byType.get("reading-goal") ?? null,
-      timeToRead: byType.get("time-to-read") ?? null,
-      yourWeek: byType.get("your-week") ?? null,
-      serverVersion,
-    };
-  }
 }
 
-function compareVersions(a: string, b: string): number {
-  const left = a.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
-  const right = b.split(/[.-]/).map((part) => Number.parseInt(part, 10) || 0);
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const diff = (left[index] ?? 0) - (right[index] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  callback: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, concurrency), items.length) }, async () => {
+    while (true) {
+      const index = nextIndex;
+      nextIndex += 1;
+      if (index >= items.length) return;
+      results[index] = await callback(items[index]!);
+    }
+  });
+  await Promise.all(workers);
+  return results;
 }

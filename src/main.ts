@@ -1,15 +1,12 @@
-import { Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
+import { Modal, Notice, Plugin, PluginSettingTab, SecretComponent, Setting, type App } from "obsidian";
 import { BookOrbitApi } from "./api";
 import { MarkdownSyncService, showSyncReport } from "./markdown";
-import { OfflineStore } from "./offline";
 import { SecretStore } from "./secrets";
-import { DEFAULT_CONFIG, type BookOrbitAnnotation, type BookOrbitBook, type BookOrbitConfig, type DashboardSnapshot, type SyncQueueEntry } from "./types";
-import { BookOrbitDashboardView, BookOrbitReaderView, DASHBOARD_VIEW_TYPE, READER_VIEW_TYPE, type ViewHost } from "./views";
+import { DEFAULT_CONFIG, type BookOrbitConfig, type BookOrbitLibrary } from "./types";
 import "./styles.css";
 
-export default class BookOrbitPlugin extends Plugin implements ViewHost {
+export default class BookOrbitPlugin extends Plugin {
   config: BookOrbitConfig = DEFAULT_CONFIG;
-  readonly offline = new OfflineStore();
   secrets!: SecretStore;
   private apiClient!: BookOrbitApi;
   private syncTimer: number | null = null;
@@ -19,54 +16,54 @@ export default class BookOrbitPlugin extends Plugin implements ViewHost {
   }
 
   async onload(): Promise<void> {
-    this.config = { ...DEFAULT_CONFIG, ...(await this.loadData() as Partial<BookOrbitConfig> | null) };
+    const stored = await this.loadData() as Partial<BookOrbitConfig> | null;
+    this.config = {
+      ...DEFAULT_CONFIG,
+      ...stored,
+      excludedLibraryIds: Array.isArray(stored?.excludedLibraryIds)
+        ? stored.excludedLibraryIds.filter((id): id is number => Number.isInteger(id))
+        : [],
+    };
     this.secrets = new SecretStore(this.app);
     this.apiClient = new BookOrbitApi(this.config, async () => this.secrets.get(this.config.apiKeySecretName));
 
-    this.registerView(READER_VIEW_TYPE, (leaf) => new BookOrbitReaderView(leaf, this));
-    this.registerView(DASHBOARD_VIEW_TYPE, (leaf) => new BookOrbitDashboardView(leaf, this));
     this.addSettingTab(new BookOrbitSettingTab(this.app, this));
-    this.addCommand({ id: "open-reader", name: "打开阅读器", callback: () => void this.openReader() });
-    this.addCommand({ id: "open-dashboard", name: "打开控制面板", callback: () => void this.openDashboard() });
-    this.addCommand({ id: "sync-highlights", name: "同步划线", callback: () => void this.syncHighlights() });
-    this.addCommand({ id: "flush-offline-queue", name: "处理离线队列", callback: () => void this.flushQueue() });
-    this.addRibbonIcon("book-open", "打开 BookOrbit 阅读器", () => void this.openReader());
-    this.addRibbonIcon("layout-dashboard", "打开 BookOrbit 控制面板", () => void this.openDashboard());
+    this.addCommand({
+      id: "sync-highlights",
+      name: "BookOrbit Sync: 同步划线",
+      callback: () => void this.syncHighlights(),
+    });
+    this.addCommand({
+      id: "open-bookorbit",
+      name: "BookOrbit Sync: 打开 BookOrbit",
+      callback: () => this.openBookOrbit(),
+    });
+    this.addRibbonIcon("refresh-cw", "同步 BookOrbit 划线", () => void this.syncHighlights());
     this.app.workspace.onLayoutReady(() => {
       if (this.config.autoSyncOnStartup) void this.syncHighlights();
       this.configureSyncTimer();
     });
-    this.registerEvent(this.app.workspace.on("file-open", (file) => {
-      if (file?.path.endsWith(".md")) return;
-    }));
   }
 
-  async onunload(): Promise<void> {
+  onunload(): void {
     if (this.syncTimer !== null) window.clearInterval(this.syncTimer);
-    this.app.workspace.detachLeavesOfType(READER_VIEW_TYPE);
-    this.app.workspace.detachLeavesOfType(DASHBOARD_VIEW_TYPE);
-  }
-
-  getConfig(): BookOrbitConfig {
-    return this.config;
   }
 
   async saveConfig(config: BookOrbitConfig): Promise<void> {
-    this.config = { ...config };
+    this.config = {
+      ...config,
+      excludedLibraryIds: [...new Set(config.excludedLibraryIds ?? [])].filter(Number.isInteger),
+    };
     await this.saveData(this.config);
     this.configureSyncTimer();
   }
 
-  async openReader(state?: { bookId: number; fileId: number; cfi?: string | null; title?: string }): Promise<void> {
-    const leaf = this.app.workspace.getLeaf("tab");
-    await leaf.setViewState({ type: READER_VIEW_TYPE, active: true, state: state ?? { bookId: 0, fileId: 0 } });
-    this.app.workspace.revealLeaf(leaf);
-  }
-
-  async openDashboard(): Promise<void> {
-    const leaf = this.app.workspace.getLeaf("tab");
-    await leaf.setViewState({ type: DASHBOARD_VIEW_TYPE, active: true });
-    this.app.workspace.revealLeaf(leaf);
+  openBookOrbit(): void {
+    if (!this.api.baseUrl) {
+      new Notice("请先在 BookOrbit Sync 设置中填写服务器地址。");
+      return;
+    }
+    window.open(this.api.baseUrl, "_blank", "noopener,noreferrer");
   }
 
   async syncHighlights(): Promise<void> {
@@ -74,83 +71,11 @@ export default class BookOrbitPlugin extends Plugin implements ViewHost {
       app: this.app,
       api: this.apiClient,
       config: this.config,
-      notify: (message) => new Notice(message),
       onProgress: (current, total) => {
-        if (total > 0 && current % 25 === 0) new Notice(`BookOrbit 正在同步 ${current}/${total}…`, 2000);
+        if (total > 0 && current % 25 === 0) new Notice(`BookOrbit Sync 正在同步 ${current}/${total}…`, 2000);
       },
     });
-    const report = await sync.sync();
-    showSyncReport(report);
-  }
-
-  async saveAnnotationToMarkdown(book: BookOrbitBook, annotations: BookOrbitAnnotation[]): Promise<void> {
-    const sync = new MarkdownSyncService({ app: this.app, api: this.apiClient, config: this.config });
-    await sync.syncBook(book, annotations);
-  }
-
-  async openBookNote(book: BookOrbitBook): Promise<void> {
-    const title = book.title?.trim() || `BookOrbit 书籍 ${book.id}`;
-    const author = book.authors?.filter(Boolean).join(", ") || "未知作者";
-    const pathPrefix = `${this.config.syncFolder}/${title} - ${author}.md`;
-    const abstract = this.app.vault.getAbstractFileByPath(pathPrefix);
-    if (abstract) {
-      await this.app.workspace.getLeaf("tab").openFile(abstract as never);
-      return;
-    }
-    await this.syncHighlights();
-  }
-
-  async getCachedDashboard(): Promise<DashboardSnapshot | null> {
-    return this.offline.getSnapshot<DashboardSnapshot>("dashboard");
-  }
-
-  async cacheDashboard(snapshot: DashboardSnapshot): Promise<void> {
-    await this.offline.putSnapshot("dashboard", snapshot);
-  }
-
-  async queueOperation(entry: SyncQueueEntry): Promise<void> {
-    await this.offline.putQueue(entry);
-  }
-
-  async flushQueue(): Promise<void> {
-    const queue = await this.offline.listQueue();
-    if (!queue.length) {
-      new Notice("BookOrbit：离线队列为空。");
-      return;
-    }
-    let completed = 0;
-    for (const entry of queue) {
-      if (entry.state !== "pending") continue;
-      try {
-        if (entry.kind === "annotation-create" && entry.bookId) {
-          const existing = await this.apiClient.annotations(entry.bookId, entry.fileId);
-          const duplicate = existing.find(
-            (annotation) =>
-              annotation.cfi === entry.cfi &&
-              annotation.text === entry.text &&
-              annotation.color === entry.color,
-          );
-          const annotation = duplicate ?? (await this.apiClient.createAnnotation(entry.bookId, entry.payload));
-          const book = await this.apiClient.book(entry.bookId);
-          await this.saveAnnotationToMarkdown(book, [...existing.filter((item) => item.id !== annotation.id), annotation]);
-        } else if (entry.kind === "annotation-update" && entry.bookId && entry.annotationId) {
-          await this.apiClient.updateAnnotation(entry.bookId, entry.annotationId, entry.payload);
-        } else if (entry.kind === "annotation-delete" && entry.bookId && entry.annotationId) {
-          await this.apiClient.deleteAnnotation(entry.bookId, entry.annotationId);
-        } else if (entry.kind === "progress" && entry.payload) {
-          await this.apiClient.saveProgress(entry.payload);
-        } else if (entry.kind === "session" && entry.fileId) {
-          await this.apiClient.saveSession(entry.fileId, entry.payload as unknown as import("./types").ReadingSession);
-        }
-        await this.offline.removeQueue(entry.id);
-        completed += 1;
-      } catch (error) {
-        entry.attempts += 1;
-        entry.error = error instanceof Error ? error.message : String(error);
-        await this.offline.updateQueue(entry);
-      }
-    }
-    new Notice(`BookOrbit：离线队列处理完成，成功 ${completed}，剩余 ${(await this.offline.listQueue()).length}。`);
+    showSyncReport(await sync.sync());
   }
 
   private configureSyncTimer(): void {
@@ -163,115 +88,230 @@ export default class BookOrbitPlugin extends Plugin implements ViewHost {
 }
 
 class BookOrbitSettingTab extends PluginSettingTab {
-  constructor(app: import("obsidian").App, private readonly plugin: BookOrbitPlugin) {
+  constructor(app: App, private readonly plugin: BookOrbitPlugin) {
     super(app, plugin);
   }
 
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "BookOrbit × Obsidian" });
-    containerEl.createEl("p", { text: "API key 只保存在 Obsidian SecretStorage，不会写入 data.json。" });
-    new Setting(containerEl)
+    containerEl.addClass("bookorbit-settings");
+
+    const hero = containerEl.createDiv({ cls: "bookorbit-settings-hero" });
+    hero.createEl("div", { cls: "bookorbit-settings-eyebrow", text: "BOOKORBIT SYNC" });
+    hero.createEl("h2", { text: "同步设置" });
+    hero.createEl("p", { text: "把 BookOrbit 的书籍、划线和批注同步到 Obsidian。" });
+    const heroMeta = hero.createDiv({ cls: "bookorbit-settings-meta" });
+    heroMeta.createSpan({ text: "单向同步" });
+    heroMeta.createSpan({ text: "阅读和划线在 BookOrbit 完成" });
+
+    const connectionSection = createSettingsSection(containerEl, "连接 BookOrbit", "连接服务端后即可开始同步。");
+    const connectionCard = connectionSection.createDiv({ cls: "bookorbit-settings-card" });
+    new Setting(connectionCard)
       .setName("服务器地址")
-      .setDesc("支持 http 内网地址、Tailscale 域名或 https 地址。")
+      .setDesc("BookOrbit 网页地址")
       .addText((text) =>
-        text.setPlaceholder("http://bookorbit.local").setValue(this.plugin.config.serverUrl).onChange(async (value) => {
-          this.plugin.config.serverUrl = value.trim();
-          await this.plugin.saveConfig(this.plugin.config);
-        }),
+        text.setPlaceholder("https://bookorbit.example.com")
+          .setValue(this.plugin.config.serverUrl)
+          .onChange(async (value) => {
+            this.plugin.config.serverUrl = value.trim();
+            await this.plugin.saveConfig(this.plugin.config);
+          }),
       );
-    new Setting(containerEl)
+
+    const secretSetting = new Setting(connectionCard)
       .setName("API key")
-      .setDesc("需要库范围 access=write 的 API key，不要求管理员权限。")
-      .addText((text) => {
-        text.inputEl.type = "password";
-        text.setPlaceholder("粘贴 API key");
-        text.onChange((value) => {
-          if (value.trim()) this.plugin.secrets.set(this.plugin.config.apiKeySecretName, value.trim());
-        });
-      });
-    new Setting(containerEl)
-      .setName("测试连接")
-      .setDesc("读取服务端版本、接口能力和书籍总数。")
+      .setDesc("从 Obsidian 钥匙串选择，不写入插件配置。");
+    if (!this.plugin.secrets.available) {
+      secretSetting.controlEl.createSpan({ text: "当前 Obsidian 版本没有可用的钥匙串。" });
+    } else {
+      secretSetting.addComponent((container) =>
+        new SecretComponent(this.app, container)
+          .setValue(this.plugin.config.apiKeySecretName)
+          .onChange(async (secretName) => {
+            this.plugin.config.apiKeySecretName = secretName?.trim() || DEFAULT_CONFIG.apiKeySecretName;
+            await this.plugin.saveConfig(this.plugin.config);
+          }),
+      );
+    }
+
+    new Setting(connectionCard)
+      .setName("连接状态")
+      .setDesc("检查版本和可访问的书籍数量")
       .addButton((button) =>
-        button.setButtonText("测试").onClick(async () => {
+        button.setButtonText("测试连接").onClick(async () => {
           button.setDisabled(true);
           try {
-            const capabilities = await this.plugin.api.capabilities();
-            const books = await this.plugin.api.queryBooks(1, 1);
-            new Notice(`连接成功：BookOrbit ${capabilities.serverVersion}，${books.total} 本书。`);
+            const [info, count] = await Promise.all([this.plugin.api.appInfo(), this.plugin.api.bookCount()]);
+            const version = String(info.version ?? info.serverVersion ?? info.appVersion ?? "未知");
+            new Notice(`已连接 BookOrbit ${version} · ${count} 本书`);
           } catch (error) {
             new Notice(error instanceof Error ? error.message : String(error), 10000);
           } finally {
             button.setDisabled(false);
           }
         }),
-      );
-    new Setting(containerEl)
-      .setName("同步目标文件夹")
+      )
+      .addButton((button) => button.setButtonText("打开网页端").onClick(() => this.plugin.openBookOrbit()));
+
+    const syncSection = createSettingsSection(containerEl, "笔记同步", "每本书一篇 Markdown 笔记，划线和批注由 BookOrbit 管理。");
+    const syncCard = syncSection.createDiv({ cls: "bookorbit-settings-card" });
+    new Setting(syncCard)
+      .setName("笔记文件夹")
+      .setDesc("默认保存到「读书」，文件名使用书名")
       .addText((text) =>
         text.setValue(this.plugin.config.syncFolder).onChange(async (value) => {
           this.plugin.config.syncFolder = value.trim() || "读书";
           await this.plugin.saveConfig(this.plugin.config);
         }),
       );
-    new Setting(containerEl)
+    new Setting(syncCard)
       .setName("同步范围")
+      .setDesc("选择要同步的书籍")
       .addDropdown((dropdown) =>
         dropdown
-          .addOptions({ all: "全部书籍", highlights: "有划线的书", reading: "有划线或在读" })
+          .addOptions({ all: "所有书籍", highlights: "有划线的书", reading: "有划线或在读" })
           .setValue(this.plugin.config.syncScope)
           .onChange(async (value) => {
             this.plugin.config.syncScope = value as BookOrbitConfig["syncScope"];
             await this.plugin.saveConfig(this.plugin.config);
           }),
       );
-    new Setting(containerEl)
-      .setName("启动时自动同步")
+
+    new Setting(syncCard)
+      .setName("排除书库")
+      .setDesc(this.excludedLibrarySummary(true))
+      .addButton((button) =>
+        button.setButtonText("选择书库…").onClick(() => new LibraryExclusionModal(this.app, this.plugin).open()),
+      );
+
+    const protection = syncSection.createDiv({ cls: "bookorbit-settings-protection" });
+    protection.createSpan({ cls: "bookorbit-settings-protection-icon", text: "✓" });
+    protection.createDiv({
+      text: "标记区外的感想、双链和正文不会被修改；划线标记区会按 BookOrbit 内容更新。",
+    });
+
+    const automaticSection = createSettingsSection(containerEl, "自动同步", "需要时开启即可，默认关闭定时同步。");
+    const automaticCard = automaticSection.createDiv({ cls: "bookorbit-settings-card" });
+    new Setting(automaticCard)
+      .setName("启动时同步")
+      .setDesc("打开 Obsidian 时自动同步")
       .addToggle((toggle) =>
         toggle.setValue(this.plugin.config.autoSyncOnStartup).onChange(async (value) => {
           this.plugin.config.autoSyncOnStartup = value;
           await this.plugin.saveConfig(this.plugin.config);
         }),
       );
-    new Setting(containerEl)
-      .setName("定时同步间隔（分钟）")
-      .setDesc("填写 0 关闭定时同步。")
+    new Setting(automaticCard)
+      .setName("定时同步间隔")
+      .setDesc("分钟；填 0 关闭")
       .addText((text) =>
-        text.setValue(String(this.plugin.config.syncIntervalMinutes)).onChange(async (value) => {
-          const minutes = Number.parseInt(value, 10);
-          this.plugin.config.syncIntervalMinutes = Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
-          await this.plugin.saveConfig(this.plugin.config);
-        }),
+        text.setPlaceholder("0")
+          .setValue(String(this.plugin.config.syncIntervalMinutes))
+          .onChange(async (value) => {
+            const minutes = Number.parseInt(value, 10);
+            this.plugin.config.syncIntervalMinutes = Number.isFinite(minutes) ? Math.max(0, minutes) : 0;
+            await this.plugin.saveConfig(this.plugin.config);
+          }),
       );
-    new Setting(containerEl)
-      .setName("启用 EPUB 离线缓存")
+    new Setting(automaticCard)
+      .setName("增量备份")
+      .setDesc("同步覆盖笔记前保存上一版本")
       .addToggle((toggle) =>
-        toggle.setValue(this.plugin.config.cacheEnabled).onChange(async (value) => {
-          this.plugin.config.cacheEnabled = value;
+        toggle.setValue(this.plugin.config.incrementalBackup).onChange(async (value) => {
+          this.plugin.config.incrementalBackup = value;
           await this.plugin.saveConfig(this.plugin.config);
         }),
       );
-    new Setting(containerEl)
-      .setName("EPUB 缓存上限（MB）")
+    new Setting(automaticCard)
+      .setName("保留备份数量")
+      .setDesc("每本书最多保留多少个版本")
       .addText((text) =>
-        text.setValue(String(this.plugin.config.cacheLimitMb)).onChange(async (value) => {
-          const limit = Number.parseInt(value, 10);
-          this.plugin.config.cacheLimitMb = Number.isFinite(limit) ? Math.max(32, limit) : 512;
-          await this.plugin.saveConfig(this.plugin.config);
-        }),
+        text.setPlaceholder("30")
+          .setValue(String(this.plugin.config.backupRetention))
+          .onChange(async (value) => {
+            const retention = Number.parseInt(value, 10);
+            this.plugin.config.backupRetention = Number.isFinite(retention) ? Math.max(1, retention) : 30;
+            await this.plugin.saveConfig(this.plugin.config);
+          }),
       );
-    new Setting(containerEl).setName("维护").addButton((button) =>
-      button.setButtonText("清空离线队列").setWarning().onClick(async () => {
-        await this.plugin.offline.clear();
-        new Notice("BookOrbit 离线队列和缓存快照已清空。");
-      }),
-    );
-    containerEl.createEl("h3", { text: "许可与归属" });
-    containerEl.createEl("p", {
-      text: "本插件整体采用 AGPL-3.0-only。阅读器资源直接复用固定版本 BookOrbit 3.13.0 / c79c0a58346e229905ce894886e9cfe1333302fc，保留 Powered by BookOrbit、修改版声明和源码入口。",
+
+    containerEl.createEl("div", {
+      cls: "bookorbit-settings-footer",
+      text: "BookOrbit Sync · 作者：木子不是木子狸",
     });
+  }
+
+  private excludedLibrarySummary(compact = false): string {
+    const count = this.plugin.config.excludedLibraryIds.length;
+    if (compact) return count ? `已排除 ${count} 个书库` : "暂未排除书库";
+    return count ? `已排除 ${count} 个书库中的书籍；这些书不会创建或更新笔记。` : "未排除书库。可排除小说等不想同步的内容。";
   }
 }
 
+function createSettingsSection(containerEl: HTMLElement, title: string, description: string): HTMLElement {
+  const section = containerEl.createDiv({ cls: "bookorbit-settings-section" });
+  const heading = section.createDiv({ cls: "bookorbit-settings-section-heading" });
+  heading.createEl("h3", { text: title });
+  heading.createEl("p", { text: description });
+  return section;
+}
+
+class LibraryExclusionModal extends Modal {
+  constructor(app: App, private readonly plugin: BookOrbitPlugin) {
+    super(app);
+  }
+
+  onOpen(): void {
+    this.contentEl.empty();
+    this.contentEl.createEl("h2", { text: "排除书库" });
+    this.contentEl.createEl("p", { text: "勾选后，该书库中的书不会同步到 Obsidian。若一本书同时属于多个书库，只要有一个未排除书库，就仍会同步。" });
+    const list = this.contentEl.createDiv({ cls: "bookorbit-library-exclusion-list" });
+    list.createEl("p", { text: "正在读取可访问书库…" });
+    void this.renderLibraries(list);
+  }
+
+  private async renderLibraries(list: HTMLElement): Promise<void> {
+    try {
+      const libraries = await this.plugin.api.libraries();
+      list.empty();
+      if (!libraries.length) {
+        list.createEl("p", { text: "当前 API key 没有可访问的书库。" });
+        return;
+      }
+      for (const library of libraries) this.renderLibrary(list, library);
+      new Setting(list).addButton((button) =>
+        button.setButtonText("全部取消排除").onClick(async () => {
+          await this.plugin.saveConfig({ ...this.plugin.config, excludedLibraryIds: [] });
+          this.close();
+          new LibraryExclusionModal(this.app, this.plugin).open();
+        }),
+      );
+    } catch (error) {
+      list.empty();
+      list.createEl("p", { text: error instanceof Error ? error.message : String(error) });
+      new Setting(list).addButton((button) =>
+        button.setButtonText("重试").onClick(() => {
+          list.empty();
+          list.createEl("p", { text: "正在读取可访问书库…" });
+          void this.renderLibraries(list);
+        }),
+      );
+    }
+  }
+
+  private renderLibrary(list: HTMLElement, library: BookOrbitLibrary): void {
+    const excluded = this.plugin.config.excludedLibraryIds.includes(library.id);
+    new Setting(list)
+      .setName(library.name)
+      .setDesc(`书库 ID ${library.id}`)
+      .addToggle((toggle) =>
+        toggle.setValue(excluded).onChange(async (value) => {
+          const ids = new Set(this.plugin.config.excludedLibraryIds);
+          if (value) ids.add(library.id);
+          else ids.delete(library.id);
+          await this.plugin.saveConfig({ ...this.plugin.config, excludedLibraryIds: [...ids] });
+        }),
+      );
+  }
+}

@@ -1,7 +1,10 @@
 .bookorbit-dashboard {
   min-height: 100%;
-  padding: 1.5rem;
-  background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.18), transparent 36%), var(--background-primary);
+  box-sizing: border-box;
+  padding: clamp(1rem, 3vw, 2rem);
+  background:
+    radial-gradient(circle at 92% 0%, rgba(99, 102, 241, 0.16), transparent 28rem),
+    var(--background-primary);
   color: var(--text-normal);
 }
 
@@ -9,12 +12,14 @@
   display: flex;
   align-items: center;
   gap: 1rem;
-  margin-bottom: 1rem;
+  margin: 0 auto 1.25rem;
+  max-width: 1320px;
 }
 
 .bookorbit-dashboard-header h1 {
   flex: 1;
   margin: 0;
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
 }
 
 .bookorbit-dashboard-status {
@@ -28,30 +33,35 @@
 
 .bookorbit-dashboard-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  align-items: start;
   gap: 1rem;
+  margin: 0 auto;
+  max-width: 1320px;
 }
 
 .bookorbit-card {
-  min-height: 130px;
-  padding: 1rem;
+  min-width: 0;
+  padding: 1.1rem;
   border: 1px solid var(--background-modifier-border);
-  border-radius: 14px;
-  background: var(--background-secondary);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--background-secondary) 92%, var(--interactive-accent) 8%);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.1);
 }
 
 .bookorbit-card h2 {
   margin: 0 0 0.8rem;
-  font-size: 1rem;
+  font-size: 1.05rem;
+  letter-spacing: 0.01em;
 }
 
 .bookorbit-reading-row {
   display: grid;
-  grid-template-columns: 42px 1fr auto;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.6rem;
   margin: 0.65rem 0;
+  padding: 0.35rem 0;
 }
 
 .bookorbit-reading-row span {
@@ -63,10 +73,12 @@
 .bookorbit-cover-placeholder {
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 58px;
-  border-radius: 5px;
+  width: 46px;
+  height: 64px;
+  border-radius: 7px;
   background: var(--background-modifier-hover);
+  color: var(--text-muted);
+  font-size: 1.25rem;
 }
 
 .bookorbit-calendar {
@@ -98,6 +110,20 @@
   background: var(--background-primary);
 }
 
+.bookorbit-reader-launch {
+  max-width: 42rem;
+  margin: auto;
+  padding: 2rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 16px;
+  background: var(--background-secondary);
+  text-align: center;
+}
+
+.bookorbit-reader-launch h2 {
+  margin-top: 0;
+}
+
 .bookorbit-reader-toolbar {
   display: flex;
   align-items: center;
@@ -117,12 +143,15 @@
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr) 250px;
   flex: 1;
+  height: 0;
   min-height: 0;
 }
 
 .bookorbit-reader-stage {
   min-width: 0;
   min-height: 0;
+  height: 100%;
+  background: var(--background-primary);
 }
 
 .bookorbit-reader-sidebar,
@@ -176,6 +205,178 @@
   color: var(--text-faint);
   font-size: 0.75em;
   text-align: right;
+}
+
+.bookorbit-settings {
+  max-width: 860px;
+  padding: 2.25rem 1.5rem 3rem;
+}
+
+.bookorbit-settings-hero {
+  margin: 0 0 2rem;
+  padding: 0.25rem 0 0.5rem;
+}
+
+.bookorbit-settings-eyebrow {
+  color: var(--text-muted);
+  font-size: 0.72em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.bookorbit-settings-hero h2 {
+  margin: 0.3rem 0 0.45rem;
+  font-size: 1.8em;
+}
+
+.bookorbit-settings-hero p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 1em;
+}
+
+.bookorbit-settings-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 1rem;
+}
+
+.bookorbit-settings-meta span {
+  padding: 0.28rem 0.65rem;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.78em;
+}
+
+.bookorbit-settings-section {
+  margin: 0 0 1.7rem;
+}
+
+.bookorbit-settings-section-heading {
+  margin: 0 0 0.7rem 0.2rem;
+}
+
+.bookorbit-settings-section-heading h3 {
+  margin: 0;
+  font-size: 1.15em;
+}
+
+.bookorbit-settings-section-heading p {
+  margin: 0.2rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.82em;
+}
+
+.bookorbit-settings-card {
+  overflow: hidden;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 14px;
+  background: var(--background-secondary);
+}
+
+.bookorbit-settings-card .setting-item {
+  min-height: 68px;
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.bookorbit-settings-card .setting-item:first-child {
+  border-top: 0;
+}
+
+.bookorbit-settings-card .setting-item-name {
+  font-size: 0.94em;
+}
+
+.bookorbit-settings-card .setting-item-description {
+  color: var(--text-muted);
+  font-size: 0.8em;
+}
+
+.bookorbit-settings-card .setting-item-control {
+  max-width: 52%;
+}
+
+.bookorbit-settings-card .setting-item-control input[type="text"] {
+  min-width: 190px;
+}
+
+.bookorbit-settings-protection {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0.65rem 0 0;
+  padding: 0.7rem 0.8rem;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--interactive-accent) 8%, var(--background-secondary));
+  color: var(--text-muted);
+  font-size: 0.78em;
+  line-height: 1.5;
+}
+
+.bookorbit-settings-protection-icon {
+  color: var(--interactive-accent);
+  font-weight: 700;
+}
+
+.bookorbit-settings-footer {
+  margin-top: 2rem;
+  color: var(--text-faint);
+  font-size: 0.75em;
+  text-align: center;
+}
+
+/*
+ * Markdown highlights use custom Obsidian callouts. They stay readable with
+ * the active theme, while the mapped colors make the original BookOrbit
+ * highlight color visible at a glance.
+ */
+.callout[data-callout^="bookorbit-"] {
+  margin: 0.8rem 0 1.1rem;
+  border-left-width: 3px;
+  border-radius: 6px;
+  background: color-mix(in srgb, rgb(var(--callout-color)) 8%, var(--background-secondary));
+}
+
+.callout[data-callout^="bookorbit-"]:not([data-callout="bookorbit-note"]) > .callout-title {
+  display: none;
+}
+
+.callout[data-callout^="bookorbit-"] > .callout-content {
+  padding-top: 0.8rem;
+}
+
+.callout[data-callout="bookorbit-yellow"] { --callout-color: 250, 204, 21; }
+.callout[data-callout="bookorbit-green"] { --callout-color: 132, 204, 22; }
+.callout[data-callout="bookorbit-blue"] { --callout-color: 56, 189, 248; }
+.callout[data-callout="bookorbit-purple"] { --callout-color: 168, 85, 247; }
+.callout[data-callout="bookorbit-red"] { --callout-color: 248, 113, 113; }
+.callout[data-callout="bookorbit-orange"] { --callout-color: 251, 146, 60; }
+.callout[data-callout="bookorbit-highlight"] { --callout-color: 139, 92, 246; }
+
+.callout[data-callout="bookorbit-note"] {
+  margin: 0.65rem 0 0.2rem;
+  border: 1px solid color-mix(in srgb, rgb(192, 132, 252) 45%, var(--background-modifier-border));
+  border-left: 3px solid rgb(192, 132, 252);
+  border-radius: 8px;
+  background: color-mix(in srgb, rgb(192, 132, 252) 12%, var(--background-primary));
+  --callout-color: 192, 132, 252;
+}
+
+.callout[data-callout="bookorbit-note"] > .callout-title {
+  padding: 0.45rem 0.7rem;
+  color: rgb(216, 180, 254);
+  font-size: 0.82em;
+  font-weight: 700;
+}
+
+.callout[data-callout="bookorbit-note"] > .callout-content {
+  padding: 0.15rem 0.7rem 0.65rem;
+  color: var(--text-normal);
+  font-size: 0.92em;
 }
 
 @media (max-width: 900px) {

@@ -1,12 +1,11 @@
 {
   "id": "bookorbit-obsidian",
-  "name": "BookOrbit Reader & Dashboard",
-  "version": "0.1.0",
+  "name": "BookOrbit Sync",
+  "version": "0.1.3",
   "minAppVersion": "1.5.0",
-  "description": "Read BookOrbit EPUBs in Obsidian, sync highlights to Markdown, and view cross-device reading statistics.",
-  "author": "BookOrbit community",
-  "authorUrl": "https://github.com/bookorbit/bookorbit",
+  "description": "Sync BookOrbit books and highlights into Obsidian Markdown.",
+  "author": "木子不是木子狸",
   "isDesktopOnly": false,
   "fundingUrl": "",
-  "license": "AGPL-3.0-only"
+  "license": "MIT"
 }

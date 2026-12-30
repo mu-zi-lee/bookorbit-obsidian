@@ -13,6 +13,10 @@ export class SecretStore {
     this.storage = (app as App & { secretStorage?: SecretStorageLike }).secretStorage ?? null;
   }
 
+  get available(): boolean {
+    return this.storage !== null;
+  }
+
   get(name: string): string | null {
     return this.storage?.getSecret(name) ?? null;
   }

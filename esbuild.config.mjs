@@ -1,13 +1,11 @@
 import esbuild from "esbuild";
-import { cp, mkdir } from "node:fs/promises";
+import { cp, mkdir, rm } from "node:fs/promises";
 
 const production = process.argv[2] === "production";
-const outDir = new URL(".", import.meta.url).pathname;
-
+await rm(new URL("./dist/", import.meta.url), { recursive: true, force: true });
 await mkdir(new URL("./dist/", import.meta.url), { recursive: true });
-await cp(new URL("./assets/", import.meta.url), new URL("./dist/assets/", import.meta.url), { recursive: true });
 await cp(new URL("./src/styles.css", import.meta.url), new URL("./dist/styles.css", import.meta.url));
-for (const file of ["manifest.json", "README.md", "API-MEMO.md", "UPSTREAM-REUSE.md", "LICENSE", "NOTICE", "BOOKORBIT-LICENSE", "BOOKORBIT-NOTICE", "BOOKORBIT-ADDITIONAL_TERMS.md"]) {
+for (const file of ["manifest.json", "README.md", "API-MEMO.md", "LICENSE", "NOTICE"]) {
   await cp(new URL(`./${file}`, import.meta.url), new URL(`./dist/${file}`, import.meta.url));
 }
 
